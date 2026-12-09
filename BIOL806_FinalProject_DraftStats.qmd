@@ -1,0 +1,509 @@
+---
+title: "BIOL806_FinalProject_DraftStats"
+author: Tara Mansfield
+format: html
+editor: visual
+editor_options: 
+  chunk_output_type: console
+---
+
+## ***Draft Analysis for BIOL806 Project***
+
+### ***Main Question:*** How has female saltmarsh sparrows nesting changed over time at Chapman's Landing marsh?
+
+#### a. How has vegetation at Chapman's Landing changed over time?
+
+#### b. How have nest success and failure rates changed over time?
+
+#### c. What factors impact SALS success rate the most?
+
+Essentially mapping out the decline of SALS nesting rates and nest success over time and tying that into the change in available vegation as a causation of these decline.
+
+### Load in necessary packages/dataset + clean data
+
+```{r}
+#load up packages + dataset
+library(tidyverse)
+library(dplyr)
+library(BetterReg)
+library(readr)
+
+CL_veg_raw <- read_csv("C:/Users/Tara Mansfield/OneDrive/Documents/BIOL_806_2026/DataScience/Midterm&Final_Projects/CL_AllVeg.csv")
+
+#view(CL_veg_raw)
+str(CL_veg_raw)
+```
+
+```{r}
+#get rid of unnecessary columns for this analysis
+CL_veg <- CL_veg_raw %>% 
+  dplyr :: group_by(Point_Type, MP1_Avg, MP1_Tallest, MP1_Tallest_Sp, MP1_Thatch, 
+                MP2_Avg, MP2_Tallest, MP2_Tallest_Sp, MP2_Thatch, 
+                MP3_Avg, MP3_Tallest, MP3_Tallest_Sp, MP3_Thatch, 
+                MP4_Avg, MP4_Tallest, MP4_Tallest_Sp, MP4_Thatch, 
+                Cent_Avg, Cent_Tallest, Cent_Tallest_Sp, Cent_Thatch) %>%
+  ungroup()
+
+str(CL_veg)
+```
+
+## Prepare dataset
+
+```{r}
+#select relevant columns + remove missing variables
+CL_veg_model <- CL_veg %>%
+  dplyr::select(Point_Type, MP1_Avg, MP1_Tallest, MP1_Thatch, 
+                MP2_Avg, MP2_Tallest, MP2_Thatch, 
+                MP3_Avg, MP3_Tallest, MP3_Thatch, 
+                MP4_Avg, MP4_Tallest, MP4_Thatch, 
+                Cent_Avg, Cent_Tallest, Cent_Thatch) %>%
+  mutate(across(where(is.character), ~ na_if(., "NOT REC"))) %>%
+  mutate(across(where(is.integer), ~ na_if(., "NOT REC")))
+
+CL_veg_model <- CL_veg_model %>%
+  drop_na()
+
+print(CL_veg_model)
+str(CL_veg_model)
+```
+
+# Attempt PCA for Rand vs Nest Veg
+
+```{r}
+#Alicia cleaning <- Alicia Dixon helped me - she's the best
+CL_clean <- CL_veg_model |> 
+  dplyr::mutate(
+    MP1_Tallest  = as.numeric(MP1_Tallest),
+    MP2_Tallest  = as.numeric(MP2_Tallest),
+    MP3_Tallest  = as.numeric(MP3_Tallest),
+    MP4_Tallest  = as.numeric(MP4_Tallest),
+    Cent_Tallest = as.numeric(Cent_Tallest),
+    MP1_Avg = as.numeric(MP1_Avg),
+    MP2_Avg = as.numeric(MP2_Avg),
+    MP3_Avg = as.numeric(MP3_Avg),
+    MP4_Avg = as.numeric(MP4_Avg),
+    Cent_Avg = as.numeric(Cent_Avg),
+    MP1_Thatch = as.numeric(MP1_Thatch),
+    MP2_Thatch = as.numeric(MP2_Thatch),
+    MP3_Thatch = as.numeric(MP3_Thatch),
+    MP4_Thatch = as.numeric(MP4_Thatch),
+    Cent_Thatch = as.numeric(Cent_Thatch),
+    Point_Type = as.factor(unlist(Point_Type)))
+
+print(CL_clean)
+str(CL_clean)
+
+library(GGally)
+library(FactoMineR)
+library(factoextra)
+
+test_manova <- manova(
+  cbind(MP1_Avg, MP1_Tallest, MP1_Thatch, 
+                MP2_Avg, MP2_Tallest, MP2_Thatch, 
+                MP3_Avg, MP3_Tallest, MP3_Thatch, 
+                MP4_Avg, MP4_Tallest, MP4_Thatch, 
+                Cent_Avg, Cent_Tallest, Cent_Thatch) ~ Point_Type,
+  data = CL_clean)
+summary(test_manova)
+
+CL_clean_pca1 <- CL_clean %>%
+  dplyr::select(MP1_Avg, MP1_Tallest, MP1_Thatch, 
+                MP2_Avg, MP2_Tallest, MP2_Thatch, 
+                MP3_Avg, MP3_Tallest, MP3_Thatch, 
+                MP4_Avg, MP4_Tallest, MP4_Thatch, 
+                Cent_Avg, Cent_Tallest, Cent_Thatch)
+print(CL_clean_pca1)
+
+pca_nest_vs_rand <- PCA(CL_clean_pca1, graph = FALSE)
+
+fviz_eig(pca_nest_vs_rand, addlabels = TRUE)
+
+#install.packages("NatParksPalettes")
+#install.packages("devtools")
+library(devtools)
+library(NatParksPalettes)
+library(remotes)
+#devtools::install_github("kevinsblake/NatParksPalettes")
+
+fviz_pca_biplot(pca_nest_vs_rand,
+                habillage = CL_clean$Point_Type,
+                addEllipses = TRUE,
+                ellipse.level = 0.95,
+                legend.title = "Point Type",
+                geom = "point") +
+  scale_fill_manual(values = natparks.pals("Saguaro", n = 4)) +
+  scale_color_manual(values = natparks.pals("Saguaro", n = 4)) 
+```
+
+# Nest fates over time
+
+```{r}
+#need nest fate data
+CL_nestfate_raw <- read_csv("C:/Users/Tara Mansfield/OneDrive/Documents/BIOL_806_2026/DataScience/Midterm&Final_Projects/CL_AllNestFates.csv")
+#view(CL_nestfate_raw)
+str(CL_nestfate_raw)
+
+#clean nest fate data
+CL_nestfate_clean <- CL_nestfate_raw %>%
+  mutate(across(where(is.character), ~ na_if(., "NOT REC"))) %>%
+  drop_na()
+
+fate_counts <-  CL_nestfate_clean %>%
+  count(Season, Ultimate_Nest_Fate)
+
+#plot nest fate over time
+ggplot(fate_counts, aes(x = factor(Season), y = n, color = Ultimate_Nest_Fate, group = Ultimate_Nest_Fate)) +
+  scale_color_manual(values = natparks.pals("DeathValley")) +
+  geom_line(alpha = 0.4, linewidth = 0.8) +
+  geom_point(size = 3.5) +
+  geom_smooth(method = "lm", se = FALSE, linetype = "dashed") +
+  labs(title = "Chapman's Landing Nest Fates from 2011-2026",
+       x = "Season",
+       y = "Number of Nests",
+       color = "Ultimate Nest Fate") +
+  theme_minimal()
+
+
+#need to change to stacked bar plot w/ proportions
+str(fate_counts)
+str(CL_nest)
+
+#get proportions
+CL_fate_prop <- fate_counts %>%
+  group_by(Season) %>%
+  mutate(Total_Nests = sum(n, na.rm = TRUE)) %>%
+  group_by(Ultimate_Nest_Fate) %>%
+  mutate(Total_Fate_Prop = (n / Total_Nests) * 100) %>%
+  ungroup() %>%
+  mutate(Season = as.factor(Season))
+view(CL_fate_prop) 
+
+#make color palette
+pal_DV <- natparks.pals("DeathValley")
+print(pal_DV)
+
+my_fate_colors <- c(
+  "FLEDGED" = pal_DV[3],
+  "FLOODED" = pal_DV[5],
+  "DEPREDATED" = pal_DV[1],
+  "FAIL UNKNOWN" = pal_DV[2],
+  "INACTIVE" = pal_DV[4],
+  "UNKNOWN" = pal_DV[6],
+  "UNKNOWN IF FLEDGED OR FAILED" = pal_DV[7])
+
+#plot bar chart
+ggplot(CL_fate_prop, aes(x = Season, y = Total_Fate_Prop, fill = Ultimate_Nest_Fate)) + 
+  geom_col(position = "stack", width = 0.75) +
+  scale_fill_manual(values = my_fate_colors,
+                    breaks = c(
+                      "FLEDGED", "FLOODED", "DEPREDATED", "FAIL UNKNOWN",
+                      "INACTIVE", "UNKNOWN", "UNKNOWN IF FLEDGED OR FAILED"),
+                    labels = c(
+                      "FLEDGED" = "Fledged", "FLOODED" = "Flooded", 
+                      "DEPREDATED" = "Depredated", "FAIL UNKNOWN" = "Fail unknown",
+                      "INACTIVE" = "Inactive","UNKNOWN" = "Unknown",
+                      "UNKNOWN IF FLEDGED OR FAILED" = "Unknown if fledged or failed")) +
+  scale_y_continuous(labels = function(x) paste0(x, "%"), 
+                     expand = expansion(mult = c(0, 0.05))) +
+  labs(x = "Year", y = "Percent Nest Fate (%)", fill = "Ultimate Nest Fate", 
+    title = "Nest Fate at Chapman's Landing from 2011-2026") +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+
+#maybe an lm
+fate_model <- lm(Total_Fate_Prop ~ Season * Ultimate_Nest_Fate, data = CL_fate_prop)
+summary(fate_model)
+
+CL_fate_prop %>%
+  mutate(Season = as.numeric(as.character(Season))) %>%
+  ggplot(aes(x = Season, y = Total_Fate_Prop, 
+             color = Ultimate_Nest_Fate, fill = Ultimate_Nest_Fate)) +
+  geom_point(size = 2.5, alpha = 0.8) +
+  geom_smooth(method = "lm", se = TRUE, alpha = 0.15, linewidth = 1.1) + 
+  scale_color_manual(values = my_fate_colors,
+                    breaks = c(
+                      "FLEDGED", "FLOODED", "DEPREDATED", "FAIL UNKNOWN",
+                      "INACTIVE", "UNKNOWN", "UNKNOWN IF FLEDGED OR FAILED"),
+                    labels = c(
+                      "FLEDGED" = "Fledged", "FLOODED" = "Flooded", 
+                      "DEPREDATED" = "Depredated", "FAIL UNKNOWN" = "Fail unknown",
+                      "INACTIVE" = "Inactive","UNKNOWN" = "Unknown",
+                      "UNKNOWN IF FLEDGED OR FAILED" = "Unknown if fledged or failed")) +
+  scale_fill_manual(values = my_fate_colors,
+                    breaks = c(
+                      "FLEDGED", "FLOODED", "DEPREDATED", "FAIL UNKNOWN",
+                      "INACTIVE", "UNKNOWN", "UNKNOWN IF FLEDGED OR FAILED"),
+                    labels = c(
+                      "FLEDGED" = "Fledged", "FLOODED" = "Flooded", 
+                      "DEPREDATED" = "Depredated", "FAIL UNKNOWN" = "Fail unknown",
+                      "INACTIVE" = "Inactive","UNKNOWN" = "Unknown",
+                      "UNKNOWN IF FLEDGED OR FAILED" = "Unknown if fledged or failed")) +
+  scale_x_continuous(breaks = unique(as.numeric(as.character(CL_fate_prop$Season)))) +
+    labs(x = "Year", y = "Percent Nest Fate (%)", fill = "Ultimate Nest Fate", 
+    title = "Nest Fate at Chapman's Landing from 2011-2026",
+    color = "Ultimate Nest Fate", fill = "Ultimate Nest Fate") +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+
+```
+
+# Graph correlating nest success vs failure and veg characteristics
+
+```{r}
+#need to separate rand from nests
+CL_nest_veg <- CL_veg %>%
+  filter(Point_Type == "Nest") %>%
+  dplyr::select(Veg_Point_Id, 
+                Dist_Lip_To_Ground, Dist_Bottom_To_Ground,
+                MP1_Tallest, MP1_Thatch, 
+                MP2_Tallest, MP2_Thatch, 
+                MP3_Tallest, MP3_Thatch, 
+                MP4_Tallest, MP4_Thatch, 
+                Cent_Tallest, Cent_Thatch) %>%
+  mutate(across(where(is.character), ~ na_if(., "NOT REC"))) %>%
+  mutate(across(where(is.integer), ~ na_if(., "NOT REC")))
+print(CL_nest_veg)
+str(CL_nest_veg)
+
+#need to join fate and veg datasets
+CL_nest_veg_fate <- left_join(CL_nest_veg, CL_nestfate_clean,
+                           join_by("Veg_Point_Id" == "SHARP_Nest")) %>%
+  drop_na()
+str(CL_nest_veg_fate)
+
+#need to get rid of all the "unkowns" <- don't care ab them
+CL_nest_veg_fate <- CL_nest_veg_fate %>%
+  filter(!Ultimate_Nest_Fate %in% c("INACTIVE", "UNKNOWN", "UNKNOWN IF FLEDGED OR FAILED"))
+str(CL_nest_veg_fate)
+
+#need to prep for manova by converting from characters
+CL_clean2 <- CL_nest_veg_fate %>%
+  dplyr::mutate(
+    Dist_Lip_To_Ground = as.numeric(Dist_Lip_To_Ground),
+    Dist_Bottom_To_Ground = as.numeric(Dist_Bottom_To_Ground),
+    MP1_Tallest  = as.numeric(MP1_Tallest),
+    MP2_Tallest  = as.numeric(MP2_Tallest),
+    MP3_Tallest  = as.numeric(MP3_Tallest),
+    MP4_Tallest  = as.numeric(MP4_Tallest),
+    Cent_Tallest = as.numeric(Cent_Tallest),
+    MP1_Thatch = as.numeric(MP1_Thatch),
+    MP2_Thatch = as.numeric(MP2_Thatch),
+    MP3_Thatch = as.numeric(MP3_Thatch),
+    MP4_Thatch = as.numeric(MP4_Thatch),
+    Cent_Thatch = as.numeric(Cent_Thatch),
+    Ultimate_Nest_Fate = as.factor(unlist(Ultimate_Nest_Fate)))
+str(CL_clean2)
+
+nest_fate_veg_manova <- manova(
+  cbind(Dist_Lip_To_Ground, Dist_Bottom_To_Ground,
+        MP1_Tallest, MP1_Thatch, 
+        MP2_Tallest, MP2_Thatch, 
+        MP3_Tallest, MP3_Thatch, 
+        MP4_Tallest, MP4_Thatch, 
+        Cent_Tallest, Cent_Thatch) ~ Ultimate_Nest_Fate,
+  data = CL_clean2)
+summary(nest_fate_veg_manova)
+
+CL_clean_pca2 <- CL_clean2 %>%
+  dplyr::select(Dist_Lip_To_Ground, Dist_Bottom_To_Ground,
+                MP1_Tallest, MP1_Thatch, 
+                MP2_Tallest, MP2_Thatch, 
+                MP3_Tallest, MP3_Thatch, 
+                MP4_Tallest, MP4_Thatch, 
+                Cent_Tallest, Cent_Thatch)
+print(CL_clean_pca2)
+str(CL_clean2)
+
+pca_fate_vs_veg <- PCA(CL_clean_pca2, graph = FALSE)
+summary(pca_fate_vs_veg)
+
+fviz_eig(pca_fate_vs_veg, addlabels = TRUE)
+
+fviz_pca_biplot(pca_fate_vs_veg,
+                habillage = CL_clean2$Ultimate_Nest_Fate,
+                addEllipses = TRUE,
+                ellipse.level = 0.95,
+                legend.title = "Ultimate Nest Fate",
+                geom = "point") +
+  scale_color_manual(values = natparks.pals("Yellowstone")) +
+  scale_fill_manual(values = natparks.pals("Yellowstone"))
+```
+
+# Map where nests are over time
+
+```{r}
+#need to get file w/ GPS coordinates for nests
+CL_nests <- read.csv("C:/Users/Tara Mansfield/OneDrive/Documents/BIOL_806_2026/DataScience/Midterm&Final_Projects/CL_AllNests.csv")
+str(CL_nests)
+view(CL_nests)
+
+#need to convert easting northing to lat long
+#install.packages("sf")
+library(sf)
+utm_epsg <- 32619
+
+#isolate UTM rows
+CL_UTM <- CL_nests %>%
+  drop_na() %>%
+  dplyr::select(-c(Longitude, Latitude))
+
+CL_UTM <- CL_UTM %>%
+  st_as_sf(coords = c("Easting", "Northing"), crs = utm_epsg, remove = FALSE) %>%
+  st_transform(crs = 4326) %>%
+  mutate(
+    Longitude = st_coordinates(.)[, 1],
+    Latitude = st_coordinates(.)[, 2]) %>%
+  st_drop_geometry()
+str(CL_UTM)
+#view(CL_UTM)
+
+#combine back into one dataset
+CL_nests <- CL_nests %>%
+  slice(-(1:476)) %>%
+  dplyr::mutate(
+    Longitude  = as.numeric(Longitude),
+    Latitude  = as.numeric(Latitude))
+str(CL_nests)
+
+CL_nests <- bind_rows(CL_UTM, CL_nests)
+#view(CL_nests)
+
+#now clean to get ride of unnecessary rows
+CL_nests_clean <- CL_nests %>%
+  dplyr::select(-c(Species, Altricial, Site_Code:Easting)) 
+str(CL_nests_clean)
+
+#now i can finally map sweet baby jesus
+#install.packages("leaflet")
+#install.packages("maps")
+#install.packages("ggspatial")
+
+library(leaflet)
+library(maps)
+library(ggspatial)
+
+#need to make color palette good for leaflet
+pal <- colorFactor(
+  palette = as.character(natparks.pals("Arches")),
+  domain = CL_nests_clean$Year)
+str(pal) 
+
+#making interactive map w/ legend
+leaflet(CL_nests_clean) %>% 
+  addProviderTiles(providers$Esri.WorldImagery) %>%
+  setView(lng = -70.92239, lat = 43.0402, zoom = 16)%>%
+  addCircleMarkers(
+    lng = ~Longitude,
+    lat = ~Latitude,
+    radius = 3,
+    label = ~Year, 
+    color = ~pal(Year),
+    fillOpacity = 0.8,
+    stroke = FALSE)  %>%
+  addLegend(
+    position = "bottomright",
+    pal = pal,
+    values = ~Year,
+    title = "Year",
+    opacity = 1)
+```
+
+# Could do change in veg composition over time
+
+```{r}
+#need to figure out how to visualize percent composition change over time
+print(CL_veg_raw)
+str(CL_veg_raw)
+
+#clean, fixed unvegetated comp bc too many had NOT REC, then got rid of remaining NOT RECs
+CL_veg_comp <- CL_veg_raw %>%
+  dplyr::select(Point_Type, Veg_Point_Id, 
+                Unvegetated_Comp, Spartina_Alterniflora_Comp, 
+                Spartina_Patens_Comp, Distichlis_Spicata_Comp, 
+                Juncus_Gerardii_Comp, Other_Sp_Comp) %>%
+  mutate(Unvegetated_Comp = as.numeric(
+    ifelse(Unvegetated_Comp == "NOT REC", 0, Unvegetated_Comp))) %>%
+  mutate(across(where(is.character), ~ na_if(., "NOT REC")))
+view(CL_veg_comp)
+
+#drop NAs
+CL_veg_comp <- CL_veg_comp %>%
+  drop_na()
+view(CL_veg_comp)
+
+#pivot longer <- need to first convert from chr to num for all values
+str(CL_veg_comp)
+
+CL_veg_comp_long <-CL_veg_comp %>%
+  dplyr::mutate(
+    Unvegetated_Comp = as.numeric(Unvegetated_Comp),
+    Spartina_Alterniflora_Comp = as.numeric(Spartina_Alterniflora_Comp), 
+    Spartina_Patens_Comp = as.numeric(Spartina_Patens_Comp), 
+    Distichlis_Spicata_Comp = as.numeric(Distichlis_Spicata_Comp),
+    Juncus_Gerardii_Comp = as.numeric(Juncus_Gerardii_Comp),
+    Other_Sp_Comp = as.numeric(Other_Sp_Comp)) %>%
+  pivot_longer(names_to = "Spp_Veg_Comp", 
+               values_to = "Per_Veg_Comp",
+               cols = Unvegetated_Comp:Other_Sp_Comp)
+
+view(CL_veg_comp_long)
+
+#going in and adding season manually - couldn't figure out how to do in R bc of all the different veg point ID names
+write_csv(CL_veg_comp_long, "C:/Users/Tara Mansfield/OneDrive/Documents/BIOL_806_2026/DataScience/Midterm&Final_Projects/CL_Per_Comp.csv")
+
+CL_veg_comp_long <- read_csv("C:/Users/Tara Mansfield/OneDrive/Documents/BIOL_806_2026/DataScience/Midterm&Final_Projects/CL_Per_Comp.csv")
+
+view(CL_veg_comp_long)
+
+#need to get total % comps for each spp across each year
+CL_total_veg_comp <- CL_veg_comp_long %>%
+  group_by(Point_Type, Season, Spp_Veg_Comp) %>%
+  summarise(Mean_Per_Comp = mean(Per_Veg_Comp, na.rm = TRUE), .groups = "drop") %>%
+  group_by(Point_Type, Season) %>%
+  mutate(Total_Per_Comp = (Mean_Per_Comp / sum(Mean_Per_Comp)) * 100) %>%
+  ungroup() %>%
+  mutate(Season = as.factor(Season))
+view(CL_total_veg_comp)
+
+#want specific colors w/in natparks palette
+pal_torres <- natparks.pals("Torres")
+print(pal_torres)
+
+my_species_colors <- c(
+  "Spartina_Alterniflora_Comp" = pal_torres[9],
+  "Spartina_Patens_Comp" = pal_torres[10],
+  "Distichlis_Spicata_Comp" = pal_torres[1],
+  "Juncus_Gerardii_Comp" = pal_torres[2],
+  "Other_Sp_Comp" = pal_torres[3],
+  "Unvegetated_Comp" = pal_torres[7])
+
+#time to plot
+ggplot(CL_total_veg_comp, aes(x = Season, y = Total_Per_Comp, fill = Spp_Veg_Comp)) + 
+  geom_col(position = "stack", width = 0.75) +
+  scale_fill_manual(values = my_species_colors,
+                    breaks = c(
+                      "Spartina_Alterniflora_Comp",
+                      "Spartina_Patens_Comp",
+                      "Distichlis_Spicata_Comp",
+                      "Juncus_Gerardii_Comp",
+                      "Other_Sp_Comp",
+                      "Unvegetated_Comp"),
+                    labels = c(
+                      "Spartina_Alterniflora_Comp" = "Smooth cordgrass (S. alterniflora)",
+                      "Spartina_Patens_Comp" = "Saltmeadow cordgrass (S. patens)",
+                      "Distichlis_Spicata_Comp" = "Saltgrass (D. spicata)",
+                      "Juncus_Gerardii_Comp" = "Black grass (J. gerardii)",
+                      "Other_Sp_Comp" = "Other species",
+                      "Unvegetated_Comp" = "Unvegetated")) +
+  scale_x_discrete(drop = FALSE) +
+  scale_y_continuous(
+    labels = function(x) paste0(x, "%"), 
+    expand = expansion(mult = c(0, 0.05))) +
+  facet_wrap(~Point_Type) +
+  labs(
+    x = "Year",
+    y = "Total Percent Composition (%)",
+    fill = "Vegetation/Cover Type", 
+    title = "Percent Vegetion Composition of Chapman's Landing 2012-2026") +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+
+```
